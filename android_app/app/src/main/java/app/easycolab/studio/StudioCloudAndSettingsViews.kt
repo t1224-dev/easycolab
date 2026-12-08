@@ -825,6 +825,7 @@ fun CloudGpuTabScreen(vm: StudioViewModel) {
                         DropdownChoice("G4", "G4 · RTX PRO 6000 (96GB)"),
                         DropdownChoice("H100", "H100 · Hopper SXM (80GB)"),
                         DropdownChoice("A100", "A100 · Ampere SXM (80GB)"),
+                        DropdownChoice("A100_40", "A100 · Ampere SXM (40GB)"),
                         DropdownChoice("L4", "L4 · Ada Lovelace (24GB)"),
                         DropdownChoice("T4", "T4 · Turing (16GB)")
                     )

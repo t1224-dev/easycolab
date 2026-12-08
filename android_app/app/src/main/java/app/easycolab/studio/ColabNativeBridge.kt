@@ -589,17 +589,50 @@ class ColabNativeBridge private constructor(context: Context) {
         return s + ".".repeat((44 - s.length).coerceAtLeast(0))
     }
 
+    private val supportedGpuChoices = listOf("G4", "H100", "A100", "A100_40", "L4", "T4")
+
+    private fun normalizeGpuChoice(gpuType: String): String =
+        supportedGpuChoices.firstOrNull { it.equals(gpuType, ignoreCase = true) } ?: "G4"
+
+    private fun isAcceleratorMatch(current: String, requested: String): Boolean {
+        if (current.equals(requested, ignoreCase = true)) return true
+        // listAssignments() only reports "A100" for both 40GB and 80GB A100 runtimes.
+        return current.equals("A100", ignoreCase = true) && requested.equals("A100_40", ignoreCase = true)
+    }
+
+    private fun resolveSessionAccelerator(
+        prev: RuntimeSessionRecord?,
+        endpoint: String,
+        serverAccel: String,
+        fallback: String = serverAccel
+    ): String {
+        val prevAccel = prev?.takeIf { it.endpoint == endpoint }?.accelerator
+        if (prevAccel != null &&
+            prevAccel.equals("A100_40", ignoreCase = true) &&
+            serverAccel.equals("A100", ignoreCase = true)
+        ) {
+            return prevAccel
+        }
+        return serverAccel.ifEmpty { fallback }
+    }
+
     private suspend fun allocateFreshSession(gpuType: String, onLog: (String) -> Unit): RuntimeSessionRecord {
-        val accel = listOf("G4", "H100", "A100", "L4", "T4").firstOrNull { it.equals(gpuType, ignoreCase = true) } ?: "G4"
-        val useHighMem = accel !in setOf("G4", "H100", "L4")
-        val gpuDesc = if (accel == "G4") "G4 (RTX PRO 6000 · 96GB)" else accel
+        val choiceKey = normalizeGpuChoice(gpuType)
+        val colabAccel = if (choiceKey == "A100_40") "A100" else choiceKey
+        val useHighMem = choiceKey !in setOf("G4", "H100", "A100_40", "L4")
+        val gpuDesc = when (choiceKey) {
+            "G4" -> "G4 (RTX PRO 6000 · 96GB)"
+            "A100" -> "A100 (80GB)"
+            "A100_40" -> "A100 (40GB)"
+            else -> choiceKey
+        }
         onLog(L("正在向 Google Colab 申请分配 $gpuDesc 实例...", "Requesting $gpuDesc instance from Google Colab..."))
 
         suspend fun performAssign(highMem: Boolean): JSONObject {
             val q = mutableListOf(
                 "nbh" to webSafeNotebookHash(),
                 "variant" to "GPU",
-                "accelerator" to accel
+                "accelerator" to colabAccel
             )
             if (highMem) q.add("shape" to "hm")
             val getResp = colabTunnelRequest("/tun/m/assign", method = "GET", queryParams = q)
@@ -630,9 +663,9 @@ class ColabNativeBridge private constructor(context: Context) {
             throw ColabBridgeException(L("分配失败：账号可能无可用付费 CU 或当前 GPU 缺货，可尝试切换 L4 / A100", "Allocation failed: check paid CU balance or try L4 / A100."))
         }
 
-        val rec = RuntimeSessionRecord("easycolab", proxyToken, proxyUrl, endpoint, accel)
+        val rec = RuntimeSessionRecord("easycolab", proxyToken, proxyUrl, endpoint, choiceKey)
         saveSessionRecord(rec)
-        onLog(L("成功分配 $accel 云端虚拟机！正在等待容器内核就绪...", "Allocated $accel cloud VM! Waiting for Jupyter kernel..."))
+        onLog(L("成功分配 $gpuDesc 云端虚拟机！正在等待容器内核就绪...", "Allocated $gpuDesc cloud VM! Waiting for Jupyter kernel..."))
         return rec
     }
 
@@ -945,8 +978,7 @@ class ColabNativeBridge private constructor(context: Context) {
         onLog: (String) -> Unit
     ): String = withContext(Dispatchers.IO) {
         validAccessToken()
-        val requestedAccel = (listOf("G4", "H100", "A100", "L4", "T4")
-            .firstOrNull { it.equals(gpuType, ignoreCase = true) } ?: "G4").uppercase(Locale.US)
+        val requestedAccel = normalizeGpuChoice(gpuType).uppercase(Locale.US)
 
         onLog(L("正在检查账号下已有的 Colab 云端实例...", "Checking active Colab cloud instances on your account..."))
         val assignments = try { listAssignments() } catch (_: Exception) { emptyList() }
@@ -965,7 +997,7 @@ class ColabNativeBridge private constructor(context: Context) {
                         token = tok,
                         url = url,
                         endpoint = ep,
-                        accelerator = acc.ifEmpty { requestedAccel },
+                        accelerator = resolveSessionAccelerator(activeSession, ep, acc, requestedAccel),
                         kernelId = activeSession?.kernelId,
                         sessionId = activeSession?.sessionId
                     )
@@ -975,7 +1007,7 @@ class ColabNativeBridge private constructor(context: Context) {
         }
 
         activeSession?.let { cur ->
-            if (!cur.accelerator.equals(requestedAccel, ignoreCase = true)) {
+            if (!isAcceleratorMatch(cur.accelerator, requestedAccel)) {
                 onLog(L("当前实例型号为 [${cur.accelerator}]，正在释放并切换为 [$requestedAccel]...", "Releasing [${cur.accelerator}] and switching to [$requestedAccel]..."))
                 unassignEndpoint(cur.endpoint)
                 saveSessionRecord(null)
@@ -1150,7 +1182,8 @@ else:
                     } catch (_: Exception) {
                     }
                     val prev = loadSessionRecord()
-                    val updated = RuntimeSessionRecord("easycolab", tok, url, ep, acc, prev?.kernelId, prev?.sessionId)
+                    val keptAccel = resolveSessionAccelerator(prev, ep, acc)
+                    val updated = RuntimeSessionRecord("easycolab", tok, url, ep, keptAccel, prev?.kernelId, prev?.sessionId)
                     saveSessionRecord(updated)
                     try {
                         executeCodeOnKernel(

@@ -161,7 +161,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     var wakeGPUChoice by mutableStateOf(
         (prefs.getString("wakeGPUChoiceV2", "L4") ?: "L4").let {
-            if (it in listOf("G4", "H100", "A100", "L4", "T4")) it else "L4"
+            if (it in listOf("G4", "H100", "A100", "A100_40", "L4", "T4")) it else "L4"
         }
     )
         private set

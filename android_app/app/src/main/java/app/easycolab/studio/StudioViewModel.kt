@@ -62,6 +62,39 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     internal val prefs = appContext.getSharedPreferences("easycolab_prefs", Context.MODE_PRIVATE)
     internal val bridge = ColabNativeBridge.getInstance(appContext)
 
+    init {
+        LanguageManager.init(appContext)
+    }
+
+    private val initialCustomModels: List<OpenModelSpec> =
+        parseCustomModelsJson(prefs.getString("customModelsJsonV1", null))
+    private val initialModelSpec: OpenModelSpec =
+        resolveInitialModelSpec(prefs.getString("selectedModelId", null), OPEN_MODEL_CATALOG + initialCustomModels)
+    private val initialEnableThinking: Boolean = resolveEnableThinkingForModel(initialModelSpec)
+
+    private fun enableThinkingPrefKey(modelId: String): String = "enableThinking_$modelId"
+
+    private fun resolveEnableThinkingForModel(spec: OpenModelSpec): Boolean {
+        val key = enableThinkingPrefKey(spec.id)
+        return if (prefs.contains(key)) {
+            prefs.getBoolean(key, spec.defaultEnableThinking)
+        } else {
+            spec.defaultEnableThinking
+        }
+    }
+
+    private fun applySamplingDefaultsForThinking(thinkingEnabled: Boolean) {
+        if (thinkingEnabled) {
+            temperature = 1.0f
+            topP = 0.95f
+            presencePenalty = 0.0f
+        } else {
+            temperature = 0.7f
+            topP = 0.80f
+            presencePenalty = 1.5f
+        }
+    }
+
     internal val apiClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
@@ -127,8 +160,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var hasCustomOAuth by mutableStateOf(bridge.hasCustomOAuthConfig())
 
     var wakeGPUChoice by mutableStateOf(
-        (prefs.getString("wakeGPUChoiceV2", "G4") ?: "G4").let {
-            if (it in listOf("G4", "H100", "A100", "L4", "T4")) it else "G4"
+        (prefs.getString("wakeGPUChoiceV2", "L4") ?: "L4").let {
+            if (it in listOf("G4", "H100", "A100", "L4", "T4")) it else "L4"
         }
     )
         private set
@@ -162,8 +195,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var combinedTelemetryChartMode by mutableStateOf(true)
 
     // Active Model & VRAM Residency
-    var selectedModelId by mutableStateOf("minimax_h3")
-    var customModels by mutableStateOf<List<OpenModelSpec>>(emptyList())
+    var selectedModelId by mutableStateOf(initialModelSpec.id)
+    var customModels by mutableStateOf(initialCustomModels)
     var showAddCustomModelDialog by mutableStateOf(false)
     var customRepoInput by mutableStateOf("")
     var customIncludePatternInput by mutableStateOf("")
@@ -199,9 +232,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     // Model Weights State
-    var modelFiles by mutableStateOf(OPEN_MODEL_CATALOG[0].defaultFiles)
+    var modelFiles by mutableStateOf(initialModelSpec.defaultFiles)
     var downloadedCount by mutableIntStateOf(0)
-    var totalFileCount by mutableIntStateOf(OPEN_MODEL_CATALOG[0].defaultFiles.size)
+    var totalFileCount by mutableIntStateOf(initialModelSpec.defaultFiles.size)
     var allDownloaded by mutableStateOf(false)
     var totalDiskSizeGB by mutableDoubleStateOf(0.0)
     var isDownloadingWeights by mutableStateOf(false)
@@ -233,17 +266,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var comfyPullingOutputRelPath by mutableStateOf<String?>(null)
 
     // Generation Parameters
-    var taskModeId by mutableStateOf("t2va")
-    var visualPrompt by mutableStateOf(PRESET_TEMPLATES[0].visual)
+    private val initialTemplate = if (initialModelSpec.modality == ModelModality.LLM_VLM) null
+    else PRESET_TEMPLATES.firstOrNull { it.category == initialModelSpec.modality }
+    var taskModeId by mutableStateOf(initialModelSpec.modes[0].id)
+    var visualPrompt by mutableStateOf(initialTemplate?.visual ?: "")
     var negativePrompt by mutableStateOf("")
-    var soundscapePrompt by mutableStateOf(PRESET_TEMPLATES[0].soundscape)
-    var musicPrompt by mutableStateOf(PRESET_TEMPLATES[0].music)
+    var soundscapePrompt by mutableStateOf(initialTemplate?.soundscape ?: "")
+    var musicPrompt by mutableStateOf(initialTemplate?.music ?: "")
     var firstFrameBitmap by mutableStateOf<Bitmap?>(null)
     var lastFrameBitmap by mutableStateOf<Bitmap?>(null)
     var selectedVideoResolution by mutableStateOf(VIDEO_RESOLUTIONS[0])
     var selectedImageResolution by mutableStateOf(IMAGE_RESOLUTIONS[0])
     var numFrames by mutableFloatStateOf(124f)
-    var inferenceSteps by mutableFloatStateOf(35f)
+    var inferenceSteps by mutableFloatStateOf(initialModelSpec.defaultSteps)
     var fps by mutableFloatStateOf(24f)
     var seed by mutableIntStateOf(42)
     var randomizeSeed by mutableStateOf(true)
@@ -261,27 +296,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     var loadedContextLengthTokens by mutableIntStateOf(0)
-    var enableThinking by mutableStateOf(true)
+    var enableThinking by mutableStateOf(initialEnableThinking)
         private set
 
     fun updateEnableThinking(enabled: Boolean) {
         enableThinking = enabled
-        if (enabled) {
-            temperature = 1.0f
-            topP = 0.95f
-            presencePenalty = 0.0f
-        } else {
-            temperature = 0.7f
-            topP = 0.80f
-            presencePenalty = 1.5f
-        }
+        prefs.edit().putBoolean(enableThinkingPrefKey(selectedModelId), enabled).apply()
+        applySamplingDefaultsForThinking(enabled)
     }
 
     var reasoningEffort by mutableStateOf("medium")
     var maxNewTokens by mutableFloatStateOf(8192f)
-    var temperature by mutableFloatStateOf(1.0f)
-    var topP by mutableFloatStateOf(0.95f)
-    var presencePenalty by mutableFloatStateOf(0.0f)
+    var temperature by mutableFloatStateOf(if (initialEnableThinking) 1.0f else 0.7f)
+    var topP by mutableFloatStateOf(if (initialEnableThinking) 0.95f else 0.80f)
+    var presencePenalty by mutableFloatStateOf(if (initialEnableThinking) 0.0f else 1.5f)
     val chatHistory = mutableStateListOf<ChatTurnItem>()
 
     var apiKeyEnabled by mutableStateOf(prefs.getBoolean("apiKeyEnabled", true))
@@ -352,7 +380,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         get() = OPEN_MODEL_CATALOG + customModels
 
     val activeModelSpec: OpenModelSpec
-        get() = allAvailableModels.firstOrNull { it.id == selectedModelId } ?: OPEN_MODEL_CATALOG[0]
+        get() = allAvailableModels.firstOrNull { it.id == selectedModelId } ?: defaultModelSpec()
 
     val activeModeItem: TaskModeItem
         get() = activeModelSpec.modes.firstOrNull { it.id == taskModeId } ?: activeModelSpec.modes[0]
@@ -423,8 +451,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     init {
-        LanguageManager.init(appContext)
-        loadPersistedCustomModels()
         refreshLocalMedia()
         startBackgroundTelemetryLoop()
         viewModelScope.launch {
@@ -902,6 +928,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun switchSelectedModel(spec: OpenModelSpec) {
         if (selectedModelId == spec.id) return
         selectedModelId = spec.id
+        prefs.edit().putString("selectedModelId", spec.id).apply()
         taskModeId = spec.modes[0].id
         inferenceSteps = spec.defaultSteps
         modelFiles = spec.defaultFiles
@@ -911,10 +938,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         totalDiskSizeGB = 0.0
         modelLoaded = loadedModelIds.contains(spec.id) || (loadedModelId == spec.id)
 
-        PRESET_TEMPLATES.firstOrNull { it.category == spec.modality }?.let { sample ->
-            visualPrompt = sample.visual
-            soundscapePrompt = sample.soundscape
-            musicPrompt = sample.music
+        val nextEnableThinking = resolveEnableThinkingForModel(spec)
+        enableThinking = nextEnableThinking
+        applySamplingDefaultsForThinking(nextEnableThinking)
+
+        if (spec.modality != ModelModality.LLM_VLM) {
+            PRESET_TEMPLATES.firstOrNull { it.category == spec.modality }?.let { sample ->
+                visualPrompt = sample.visual
+                soundscapePrompt = sample.soundscape
+                musicPrompt = sample.music
+            }
         }
 
         if (spec.modality != ModelModality.COMFY_UI && isConnected) {

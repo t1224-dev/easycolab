@@ -201,7 +201,7 @@ fun CreateTabScreen(vm: StudioViewModel) {
             CreateTopHeaderBar(
                 vm = vm,
                 onTapStatus = { vm.selectedTab = AppTab.CLOUD },
-                onToggleLanguage = { LanguageManager.toggle(context) }
+                onSelectLanguage = { LanguageManager.setLanguage(it, context) }
             )
         }
 
@@ -260,7 +260,7 @@ fun CreateTabScreen(vm: StudioViewModel) {
 private fun CreateTopHeaderBar(
     vm: StudioViewModel,
     onTapStatus: () -> Unit,
-    onToggleLanguage: () -> Unit
+    onSelectLanguage: (AppLanguage) -> Unit
 ) {
     val shortGpu = when {
         !vm.isConnected -> L("未连接", "Offline")
@@ -336,19 +336,62 @@ private fun CreateTopHeaderBar(
 
         Spacer(Modifier.width(4.dp))
 
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.clickable { onToggleLanguage() }
-        ) {
-            Text(
-                text = if (LanguageManager.isEN) "中文" else "EN",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-            )
+        var langMenuExpanded by remember { mutableStateOf(false) }
+        val langLabel = when (LanguageManager.lang) {
+            AppLanguage.JA -> "JA"
+            AppLanguage.EN -> "EN"
+            AppLanguage.ZH -> "中文"
+        }
+
+        Box {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.clickable { langMenuExpanded = true }
+            ) {
+                Text(
+                    text = langLabel,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+            DropdownMenu(
+                expanded = langMenuExpanded,
+                onDismissRequest = { langMenuExpanded = false }
+            ) {
+                listOf(
+                    AppLanguage.JA to "日本語",
+                    AppLanguage.EN to "English",
+                    AppLanguage.ZH to "中文"
+                ).forEach { (option, title) ->
+                    val isSelected = LanguageManager.lang == option
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = title,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        trailingIcon = if (isSelected) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        } else null,
+                        onClick = {
+                            langMenuExpanded = false
+                            onSelectLanguage(option)
+                        }
+                    )
+                }
+            }
         }
     }
 }

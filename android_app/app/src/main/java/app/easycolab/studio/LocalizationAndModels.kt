@@ -12,7 +12,8 @@ import java.util.UUID
 
 enum class AppLanguage(val code: String) {
     ZH("zh"),
-    EN("en")
+    EN("en"),
+    JA("ja")
 }
 
 object LanguageManager {
@@ -20,11 +21,21 @@ object LanguageManager {
         private set
 
     val isEN: Boolean get() = lang == AppLanguage.EN
+    val isJA: Boolean get() = lang == AppLanguage.JA
+    val isZH: Boolean get() = lang == AppLanguage.ZH
+
+    fun defaultLanguageForLocale(locale: Locale = Locale.getDefault()): AppLanguage =
+        if (locale.language.equals("ja", ignoreCase = true)) AppLanguage.JA else AppLanguage.ZH
 
     fun init(context: Context) {
         val saved = context.getSharedPreferences("easycolab_prefs", Context.MODE_PRIVATE)
-            .getString("appLanguage", "zh")
-        lang = if (saved == "en") AppLanguage.EN else AppLanguage.ZH
+            .getString("appLanguage", null)
+        lang = when (saved) {
+            AppLanguage.JA.code -> AppLanguage.JA
+            AppLanguage.EN.code -> AppLanguage.EN
+            AppLanguage.ZH.code -> AppLanguage.ZH
+            else -> defaultLanguageForLocale()
+        }
     }
 
     fun setLanguage(newLang: AppLanguage, context: Context? = null) {
@@ -34,11 +45,20 @@ object LanguageManager {
     }
 
     fun toggle(context: Context? = null) {
-        setLanguage(if (lang == AppLanguage.ZH) AppLanguage.EN else AppLanguage.ZH, context)
+        val next = when (lang) {
+            AppLanguage.ZH -> AppLanguage.EN
+            AppLanguage.EN -> AppLanguage.JA
+            AppLanguage.JA -> AppLanguage.ZH
+        }
+        setLanguage(next, context)
     }
 }
 
-fun L(zh: String, en: String): String = if (LanguageManager.lang == AppLanguage.EN) en else zh
+fun L(zh: String, en: String): String = when (LanguageManager.lang) {
+    AppLanguage.ZH -> zh
+    AppLanguage.EN -> en
+    AppLanguage.JA -> JapaneseTranslations.translateEnToJa(en).ifEmpty { zh }
+}
 
 fun stripEmoji(text: String): String {
     if (text.isEmpty()) return ""
@@ -60,19 +80,24 @@ fun stripEmoji(text: String): String {
 }
 
 fun localizeModelFileDesc(raw: String): String {
-    if (!LanguageManager.isEN || raw.isEmpty()) return raw
-    return raw
+    if (LanguageManager.isZH || raw.isEmpty()) return raw
+    val en = raw
         .replace(" [RAM内存盘]", " [RAM Disk]")
         .replace("DiT 音视频主干 BF16", "DiT Audio-Video Backbone BF16")
         .replace("多模态编码器 BF16", "Multimodal Encoder BF16")
         .replace("3D 视频 VAE BF16", "3D Video VAE BF16")
         .replace("32kHz 立体声 VAE BF16", "32kHz Stereo Audio VAE BF16")
         .replace("权重分片", "Weight Shard")
+        .replace("Unsloth UD-Q4_K_M 主模型权重", "Unsloth UD-Q4_K_M Main Model")
+        .replace("Q4_K_M 主模型权重", "Q4_K_M Main Model")
+        .replace("Q4_K_M 主模型", "Q4_K_M Main Model")
         .replace("Unsloth UD-Q4_K_M 主模型", "Unsloth UD-Q4_K_M Main Model")
         .replace("多模态视觉投影器", "Multimodal Vision Projector")
+        .replace("Unsloth MTP 多词元并行投机解码头", "Unsloth MTP Speculative Decoding Head")
         .replace("Unsloth MTP 多词元投机解码头", "Unsloth MTP Speculative Decoding Head")
         .replace("编码器", "Encoder")
         .replace("图像 VAE", "Image VAE")
+    return if (LanguageManager.isJA) JapaneseTranslations.translateEnToJa(en) else en
 }
 
 fun localizeServerText(text: String): String {
@@ -80,7 +105,7 @@ fun localizeServerText(text: String): String {
     val adaptedZh = text
         .replace("Mac 客户端", "App 客户端")
         .replace("左侧", "算力页/上方")
-    if (!LanguageManager.isEN) return adaptedZh
+    if (LanguageManager.isZH) return adaptedZh
 
     val exactMap = mapOf(
         "未加载" to "Not Loaded",
@@ -94,22 +119,67 @@ fun localizeServerText(text: String): String {
         "已手动停止当前推理任务" to "Inference cancelled by user",
         "正在上传最新多模型开源服务端代码 (app.py)..." to "Uploading latest multi-model server engine (app.py)...",
         "正在云端配置 Google Drive 持久化、多模型引擎并启动隧道 (约需 40~90 秒)..." to "Configuring Google Drive persistence, multi-model engine & public tunnel (~40–90s)...",
-        "正在克隆 DiffSynth-Studio..." to "Cloning DiffSynth-Studio..."
+        "正在克隆 DiffSynth-Studio..." to "Cloning DiffSynth-Studio...",
+        "正在预装并校验 llama.cpp CUDA 高速推理引擎..." to "Installing & verifying llama.cpp CUDA inference engine...",
+        "正在自动补齐 Unsloth MTP 投机解码加速头 (1.31 GB)..." to "Downloading Unsloth MTP speculative decoding head (1.31 GB)...",
+        "正在映射 MiniMax-H3 BF16 多模态编码器权重 (14 分片)..." to "Mapping MiniMax-H3 BF16 multimodal encoder weights (14 shards)...",
+        "正在映射 MiniMax-H3 BF16 33B DiT 主干权重 (13 分片)..." to "Mapping MiniMax-H3 BF16 33B DiT backbone weights (13 shards)...",
+        "正在映射 3D 视频 VAE 与 32kHz 立体声 VAE 权重..." to "Mapping 3D Video VAE & 32kHz Stereo Audio VAE weights...",
+        "正在构建 MiniMax-H3 BF16 原生 GPU 计算图与 Processor..." to "Building MiniMax-H3 native BF16 GPU computation graph & processor...",
+        "正在等待上一任务释放 GPU 显存锁..." to "Waiting for previous job to release GPU lock..."
     )
-    exactMap[text]?.let { return it }
+    exactMap[text]?.let { en ->
+        return if (LanguageManager.isJA) JapaneseTranslations.translateEnToJa(en) else en
+    }
 
     var s = localizeModelFileDesc(text)
     val replacements = listOf(
         "已无缝接管在线 ComfyUI 画布" to "Connected to active ComfyUI canvas",
         "ComfyUI 进程已退出" to "ComfyUI process exited",
         "，可点击重新启动" to "; tap to restart",
+        "正在为 " to "Starting 8-stream parallel download for ",
+        " 启动 8 路并发 HTTP Range 极速下载通道..." to "...",
+        "正在获取 " to "Fetching tokenizer & processor configs for ",
+        " 的分词器与 Processor 配置文件..." to "...",
         "正在 8 线程极速下载 " to "8-thread fast downloading ",
         "正在 8 线程并发下载 " to "8-thread downloading ",
+        "正在下载 llama.cpp CUDA 引擎" to "Downloading llama.cpp CUDA engine",
+        "正在下载 CUDA Runtime 动态库" to "Downloading CUDA Runtime library",
         "正在下载 " to "Downloading ",
         " 已就绪 (" to " ready (",
         ")，跳过下载" to "), skipping",
+        " 全部 " to " all ",
+        " 个权重文件已就绪（共 " to " weight files ready (",
+        "），现在可点击「加载到显存」！" to "). Tap 'Load to VRAM'!",
+        "权重出错: " to "weights error: ",
+        "下载 " to "Download ",
         "正在评估显存余量并装载 " to "Checking VRAM & loading ",
         " 至 GPU..." to " into GPU...",
+        "正在预热 " to "Warming up ",
+        " GGUF 权重并启动 llama.cpp CUDA 引擎..." to " GGUF weights & starting llama.cpp CUDA engine...",
+        "正在将 " to "Loading ",
+        " 装载至 GPU (" to " into GPU (",
+        " + MTP 多词元投机解码" to " + MTP Speculative Decoding",
+        "K 上下文 · " to "K context · ",
+        "全层 GPU 驻留" to "Full GPU",
+        "混合驻留 (" to "Hybrid (",
+        " 层 GPU)" to " layers GPU)",
+        "正在装载 " to "Loading ",
+        " Transformers 原生权重 (上下文上限 " to " Transformers native weights (max context ",
+        "正在映射 " to "Mapping ",
+        " 权重并构建 GPU 管线..." to " weights & building GPU pipeline...",
+        " 权重并构建 8 步极速生图管线..." to " weights & building 8-step turbo pipeline...",
+        "正在使用 Diffusers 装载自定义图像模型 " to "Loading custom Diffusers image model ",
+        " 已装载至显存 (" to " loaded in VRAM (",
+        "，约 " to ", ~",
+        "，耗时 " to ", elapsed ",
+        "s)！" to "s)!",
+        "s) | 当前共 " to "s) | ",
+        " 个模型同时常驻显存，切换 0 等待！" to " models resident in VRAM!",
+        " 至显存失败: " to " into VRAM failed: ",
+        "加载 " to "Load ",
+        "[显存常驻加速] 正在将子模块 " to "[VRAM Pinning] Warming up submodule ",
+        " 预热锁入 GPU 显存..." to " in GPU VRAM...",
         " 正在编码多模态上下文并启动推理..." to " encoding multimodal context & starting inference...",
         " 推理完成！耗时 " to " inference complete! Elapsed ",
         " 正在使用多模态编码器解析提示词" to " encoding prompts with multimodal encoder",
@@ -130,7 +200,7 @@ fun localizeServerText(text: String): String {
     for ((zhSub, enSub) in replacements) {
         if (s.contains(zhSub)) s = s.replace(zhSub, enSub)
     }
-    return s
+    return if (LanguageManager.isJA) JapaneseTranslations.translateEnToJa(s) else s
 }
 
 fun formatDuration(sec: Double, compact: Boolean = false): String {
@@ -191,7 +261,8 @@ data class OpenModelSpec(
     val modes: List<TaskModeItem>,
     val defaultFiles: List<ModelFileItem>,
     val includePattern: String = "",
-    val isCustom: Boolean = false
+    val isCustom: Boolean = false,
+    val defaultEnableThinking: Boolean = true
 ) {
     val name: String get() = L(nameZh, nameEn)
     val shortTitle: String get() = L(shortTitleZh, shortTitleEn)
@@ -254,7 +325,32 @@ data class OpenModelSpec(
     }
 }
 
+const val DEFAULT_MODEL_ID = "huihui_qwen35_9b_gguf"
+
 val OPEN_MODEL_CATALOG: List<OpenModelSpec> = listOf(
+    OpenModelSpec(
+        id = "huihui_qwen35_9b_gguf",
+        nameZh = "Huihui-Qwen3.5-9B (GGUF)",
+        nameEn = "Huihui-Qwen3.5-9B (GGUF)",
+        shortTitleZh = "Qwen3.5-9B 无审查",
+        shortTitleEn = "Qwen3.5-9B Abliterated",
+        repoId = "mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF",
+        badgeZh = "31 tok/s · 5.6 GB",
+        badgeEn = "31 tok/s · 5.6 GB",
+        summaryZh = "无审查 Qwen3.5-9B Q4_K_M（无 mmproj / 无 MTP，默认关闭思考），Colab T4/L4 可高速流畅对话",
+        summaryEn = "Abliterated Qwen3.5-9B Q4_K_M (no mmproj/MTP, thinking off by default), fast chat on Colab T4/L4 (~31 tok/s)",
+        approxSizeGb = 5.6,
+        modality = ModelModality.LLM_VLM,
+        defaultSteps = 20f,
+        modes = listOf(
+            TaskModeItem("chat", "快速对话", "Fast Chat", "默认关闭思考直出回复，支持多轮对话与自定义系统提示", "Direct replies with thinking off by default for fast multi-turn chat"),
+            TaskModeItem("api", "API 协议网关", "API Gateway", "OpenAI (/v1) 与 Anthropic (/v1/messages) 接口", "OpenAI (/v1) & Anthropic (/v1/messages) endpoints")
+        ),
+        defaultFiles = listOf(
+            ModelFileItem("Huihui-Qwen3.5-9B-abliterated.Q4_K_M.gguf", "Q4_K_M 主模型 (5.6 GB)")
+        ),
+        defaultEnableThinking = false
+    ),
     OpenModelSpec(
         id = "minimax_h3",
         nameZh = "MiniMax-H3 (33B)",
@@ -392,6 +488,20 @@ val OPEN_MODEL_CATALOG: List<OpenModelSpec> = listOf(
     )
 )
 
+fun defaultModelSpec(): OpenModelSpec =
+    OPEN_MODEL_CATALOG.firstOrNull { it.id == DEFAULT_MODEL_ID } ?: OPEN_MODEL_CATALOG[0]
+
+fun resolveInitialModelSpec(
+    savedModelId: String?,
+    allModels: List<OpenModelSpec> = OPEN_MODEL_CATALOG
+): OpenModelSpec {
+    val trimmed = savedModelId?.trim().orEmpty()
+    if (trimmed.isNotEmpty()) {
+        allModels.firstOrNull { it.id == trimmed }?.let { return it }
+    }
+    return defaultModelSpec()
+}
+
 data class ResolutionOption(
     val id: String,
     val labelZh: String,
@@ -524,38 +634,41 @@ data class ComfyPresetPackItem(
 ) {
     val localizedTitle: String
         get() {
-            if (!LanguageManager.isEN) return title
-            return when (id) {
+            if (LanguageManager.isZH) return title
+            val en = when (id) {
                 "wan22_i2v_flf2v" -> "Wan2.2 14B · I2V + First/Last Frame"
                 "minimax_h3_i2v_flf2v" -> "MiniMax-H3 Turbo · I2VA + Keyframes"
                 "ltx23_flf2v" -> "LTX-2.3 (22B) · Cinematic Camera + Audio"
                 "hunyuan15_i2v_1080p" -> "HunyuanVideo 1.5 · Direct 1080P Super-Res"
                 else -> localizeServerText(title)
             }
+            return if (LanguageManager.isJA) JapaneseTranslations.translateEnToJa(en) else en
         }
 
     val localizedBadge: String
         get() {
-            if (!LanguageManager.isEN) return badge
-            return when (id) {
+            if (LanguageManager.isZH) return badge
+            val en = when (id) {
                 "wan22_i2v_flf2v" -> "Beginner Pick · 4-Step"
                 "minimax_h3_i2v_flf2v" -> "Stereo Audio · 8-Step"
                 "ltx23_flf2v" -> "Camera Motion · 2 Weights"
                 "hunyuan15_i2v_1080p" -> "720P + 1080P Dual"
                 else -> localizeServerText(badge)
             }
+            return if (LanguageManager.isJA) JapaneseTranslations.translateEnToJa(en) else en
         }
 
     val localizedScenario: String
         get() {
-            if (!LanguageManager.isEN) return scenario
-            return when (id) {
+            if (LanguageManager.isZH) return scenario
+            val en = when (id) {
                 "wan22_i2v_flf2v" -> "Single-Image I2V & First/Last-Frame templates (~25s on G4, 100% built-in nodes)"
                 "minimax_h3_i2v_flf2v" -> "HD dynamic video + synchronized stereo SFX, speech & music in one pass"
                 "ltx23_flf2v" -> "Optimized for sweeping camera motion between start & end keyframes with audio"
                 "hunyuan15_i2v_1080p" -> "Upload 1 image to render both 720P base video and 1920×1080 Full HD output"
                 else -> localizeServerText(scenario)
             }
+            return if (LanguageManager.isJA) JapaneseTranslations.translateEnToJa(en) else en
         }
 }
 

@@ -1094,7 +1094,7 @@ import gc
 PIPELINE = None
 LLM_BUNDLE = None  # {"backend": "transformers"|"gguf", ...}
 LOADED_RUNTIMES: Dict[str, Dict[str, Any]] = {}  # 多模型显存共驻表: model_id -> runtime dict
-SELECTED_MODEL_ID = "minimax_h3"
+SELECTED_MODEL_ID = "huihui_qwen35_9b_gguf"
 LOADED_MODEL_ID = None
 CURRENT_MODEL_MODE = None
 QWEN_CONTEXT_LENGTH = 32768  # 用户可自定义上下文长度 (4K ~ 256K = 262144 tokens)
@@ -1421,6 +1421,22 @@ MODEL_CATALOG: Dict[str, Dict[str, Any]] = {
         "files": [
             (f"model-{i:05d}-of-00018.safetensors", f"Qwen3.8-27B BF16 权重分片 {i}/18")
             for i in range(1, 19)
+        ],
+    },
+    "huihui_qwen35_9b_gguf": {
+        "id": "huihui_qwen35_9b_gguf",
+        "name": "Huihui-Qwen3.5-9B (GGUF)",
+        "repo_id": "mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF",
+        "modality": "llm_vlm",
+        "pipeline_arch": "gguf",
+        "default_enable_thinking": False,
+        "category": "无审查轻量对话大模型 · Q4_K_M · T4/L4 极速 (~31 tok/s · 默认关闭思考)",
+        "approx_size_gb": 5.6,
+        "files": [
+            (
+                "Huihui-Qwen3.5-9B-abliterated.Q4_K_M.gguf",
+                "Q4_K_M 主模型权重 (约 5.6 GB · 无 mmproj / 无 MTP)",
+            ),
         ],
     },
     "qwen38_27b_gguf": {
@@ -4847,7 +4863,7 @@ def load_model_to_vram_core(
                 required_free_gb = 53.0
             elif pipeline_arch in ("qwen38_27b_gguf", "gguf"):
                 q4_kv_gb = (ctx_len / 262144.0) * 4.6
-                required_free_gb = min(max(12.0, approx_gb + 2.0 + q4_kv_gb), max(12.0, total_vram_gb - 1.2))
+                required_free_gb = min(max(6.5, approx_gb + 2.0 + q4_kv_gb), max(6.5, total_vram_gb - 1.2))
             elif pipeline_arch in ("minimax_h3", "minimax_h3_image"):
                 # BF16 单阶段峰值约 62.5GB；在 G4 (96GB) 上可与 Qwen3.8-GGUF (~21GB) 同时共驻显存
                 required_free_gb = min(65.0, max(24.0, total_vram_gb - 5.0))
@@ -7645,7 +7661,7 @@ class GenerateVideoRequest(BaseModel):
     randomize_seed: bool = True
     batch_count: int = 1
     denoising_strength: float = 0.70
-    enable_thinking: bool = True
+    enable_thinking: Optional[bool] = None
     max_new_tokens: int = 16384
     context_length: Optional[int] = None
     temperature: Optional[float] = None
@@ -7699,21 +7715,24 @@ def _get_qwen_llm_bundle(preferred_model_id: Optional[str] = None) -> Optional[D
                 continue
             if low == str(mspec.get("repo_id") or "").lower() or low == str(mspec.get("name") or "").lower():
                 candidates.append(mid)
-        if preferred_model_id in ("qwen38_27b", "qwen38_27b_gguf") and preferred_model_id not in candidates:
-            candidates.append(preferred_model_id)
-        elif ("gguf" in low or "q4_k" in low or "unsloth" in low) and "qwen38_27b_gguf" not in candidates:
-            candidates.append("qwen38_27b_gguf")
-        elif ("qwen3.8" in low or "qwen38" in low):
-            for qid in ("qwen38_27b_gguf", "qwen38_27b"):
-                if qid not in candidates:
-                    candidates.append(qid)
+        if not candidates:
+            if preferred_model_id in ("qwen38_27b", "qwen38_27b_gguf", "huihui_qwen35_9b_gguf"):
+                candidates.append(preferred_model_id)
+            elif "huihui" in low or "qwen3.5" in low or "qwen35" in low:
+                candidates.append("huihui_qwen35_9b_gguf")
+            elif "gguf" in low or "q4_k" in low or "unsloth" in low:
+                candidates.append("qwen38_27b_gguf")
+            elif "qwen3.8" in low or "qwen38" in low:
+                candidates.extend(["qwen38_27b_gguf", "qwen38_27b"])
 
-    if _is_llm_model_id(SELECTED_MODEL_ID) and SELECTED_MODEL_ID not in candidates:
-        candidates.append(SELECTED_MODEL_ID)
+    explicit_resolved = bool(candidates)
+    if not explicit_resolved:
+        if _is_llm_model_id(SELECTED_MODEL_ID) and SELECTED_MODEL_ID not in candidates:
+            candidates.append(SELECTED_MODEL_ID)
 
-    for fallback_id in list(LOADED_RUNTIMES.keys()) + ["qwen38_27b_gguf", "qwen38_27b"]:
-        if _is_llm_model_id(fallback_id) and fallback_id not in candidates:
-            candidates.append(fallback_id)
+        for fallback_id in list(LOADED_RUNTIMES.keys()) + ["huihui_qwen35_9b_gguf", "qwen38_27b_gguf", "qwen38_27b"]:
+            if _is_llm_model_id(fallback_id) and fallback_id not in candidates:
+                candidates.append(fallback_id)
 
     for cid in candidates:
         rt = LOADED_RUNTIMES.get(cid)
@@ -7725,7 +7744,7 @@ def _get_qwen_llm_bundle(preferred_model_id: Optional[str] = None) -> Optional[D
             if b and b.get("backend") == "gguf":
                 LOADED_RUNTIMES.pop(cid, None)
 
-    if _is_bundle_alive(LLM_BUNDLE):
+    if _is_bundle_alive(LLM_BUNDLE) and (not explicit_resolved or LLM_BUNDLE.get("model_id") in candidates):
         return LLM_BUNDLE
     return None
 
@@ -7806,7 +7825,8 @@ def _run_qwen_llm_job(job_id: str, req: GenerateVideoRequest, target_llm_id: Opt
     ABORT_GENERATION_EVENT.clear()
     bundle_ctx = int(bundle.get("context_length") or QWEN_CONTEXT_LENGTH)
     max_toks = max(64, min(65536, int(req.max_new_tokens or 16384), max(256, bundle_ctx - 256)))
-    think_on = bool(req.enable_thinking)
+    default_thinking = bool(MODEL_CATALOG.get(bundle_mid, {}).get("default_enable_thinking", True))
+    think_on = default_thinking if req.enable_thinking is None else bool(req.enable_thinking)
     # 遵循 Unsloth Qwen3.8 官方部署采样表：Thinking (temp=1.0, top_p=0.95, top_k=20, min_p=0.0, presence=0.0)；Non-Thinking (temp=0.7, top_p=0.80, top_k=20, min_p=0.0, presence=1.5)
     default_temp = 1.0 if think_on else 0.7
     default_top_p = 0.95 if think_on else 0.80
@@ -7889,7 +7909,7 @@ def _run_qwen_llm_job(job_id: str, req: GenerateVideoRequest, target_llm_id: Opt
 
     think_final = "".join(think_parts).strip()
     ans_final = "".join(ans_parts).strip()
-    if req.enable_thinking and not think_final and "</think>" in ans_final:
+    if think_on and not think_final and "</think>" in ans_final:
         think_final, ans_final = _split_thinking_and_answer("<think>\n" + ans_final)
 
     if job_cancel_event.is_set() or (ABORT_GENERATION_EVENT.is_set() and not (think_final or ans_final)):
@@ -8881,7 +8901,7 @@ def _prepare_gguf_streamer_generation(
     req_samplers.append("temperature")
 
     payload: Dict[str, Any] = {
-        "model": "Qwen3.8-27B-UD-Q4_K_M",
+        "model": bundle.get("model_name") or "Qwen3.8-27B-UD-Q4_K_M",
         "messages": oai_msgs,
         "stream": True,
         "stream_options": {"include_usage": True},
@@ -9348,6 +9368,8 @@ def attach_macos_api_routes(app: FastAPI):
         now_ts = int(time.time())
         any_qwen_loaded = ("qwen38_27b" in LOADED_RUNTIMES) or ("qwen38_27b_gguf" in LOADED_RUNTIMES)
         models_data = [
+            {"id": "mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF", "object": "model", "created": now_ts, "owned_by": "mradermacher", "loaded": "huihui_qwen35_9b_gguf" in LOADED_RUNTIMES},
+            {"id": "Huihui-Qwen3.5-9B-abliterated.Q4_K_M", "object": "model", "created": now_ts, "owned_by": "mradermacher", "loaded": "huihui_qwen35_9b_gguf" in LOADED_RUNTIMES},
             {"id": "unsloth/Qwen3.8-27B-GGUF", "object": "model", "created": now_ts, "owned_by": "unsloth", "loaded": "qwen38_27b_gguf" in LOADED_RUNTIMES},
             {"id": "Qwen3.8-27B-UD-Q4_K_M", "object": "model", "created": now_ts, "owned_by": "unsloth", "loaded": "qwen38_27b_gguf" in LOADED_RUNTIMES},
             {"id": "Qwen/Qwen3.8-27B", "object": "model", "created": now_ts, "owned_by": "qwen", "loaded": any_qwen_loaded},
@@ -9396,18 +9418,24 @@ def attach_macos_api_routes(app: FastAPI):
         max_tokens = int(body.get("max_completion_tokens") or body.get("max_tokens") or 16384)
 
         # 支持通过 enable_thinking / chat_template_kwargs / reasoning_effort 控制思考模式与思考深度
-        enable_thinking = True
+        bundle_mid = str(bundle.get("model_id") or SELECTED_MODEL_ID)
+        enable_thinking = bool(MODEL_CATALOG.get(bundle_mid, {}).get("default_enable_thinking", True))
         effort_val: Optional[str] = None
         ctk = body.get("chat_template_kwargs") if isinstance(body.get("chat_template_kwargs"), dict) else {}
-        if "enable_thinking" in body:
+        has_explicit_thinking = False
+        if body.get("enable_thinking") is not None:
             enable_thinking = bool(body["enable_thinking"])
-        elif "enable_thinking" in ctk:
+            has_explicit_thinking = True
+        elif ctk.get("enable_thinking") is not None:
             enable_thinking = bool(ctk["enable_thinking"])
+            has_explicit_thinking = True
         raw_eff = str(body.get("reasoning_effort") or ctk.get("reasoning_effort") or "").strip().lower()
         if raw_eff in ("none", "disabled", "off"):
             enable_thinking = False
         elif raw_eff:
             effort_val = raw_eff
+            if not has_explicit_thinking:
+                enable_thinking = True
 
         temperature = float(body["temperature"]) if body.get("temperature") is not None else (1.0 if enable_thinking else 0.7)
         top_p = float(body["top_p"]) if body.get("top_p") is not None else (0.95 if enable_thinking else 0.80)
@@ -9710,11 +9738,13 @@ def attach_macos_api_routes(app: FastAPI):
         stream = bool(body.get("stream", False))
         max_tokens = int(body.get("max_tokens") or 16384)
 
+        bundle_mid = str(bundle.get("model_id") or SELECTED_MODEL_ID)
+        default_thinking = bool(MODEL_CATALOG.get(bundle_mid, {}).get("default_enable_thinking", True))
         thinking_cfg = body.get("thinking")
         if isinstance(thinking_cfg, dict):
             enable_thinking = thinking_cfg.get("type") != "disabled"
         else:
-            enable_thinking = True
+            enable_thinking = default_thinking
 
         temperature = float(body["temperature"]) if body.get("temperature") is not None else (1.0 if enable_thinking else 0.7)
         top_p = float(body["top_p"]) if body.get("top_p") is not None else (0.95 if enable_thinking else 0.80)

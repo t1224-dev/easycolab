@@ -70,12 +70,30 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         parseCustomModelsJson(prefs.getString("customModelsJsonV1", null))
     private val initialModelSpec: OpenModelSpec =
         resolveInitialModelSpec(prefs.getString("selectedModelId", null), OPEN_MODEL_CATALOG + initialCustomModels)
-    private val initialEnableThinking: Boolean =
-        if (prefs.contains("enableThinking")) {
-            prefs.getBoolean("enableThinking", initialModelSpec.defaultEnableThinking)
+    private val initialEnableThinking: Boolean = resolveEnableThinkingForModel(initialModelSpec)
+
+    private fun enableThinkingPrefKey(modelId: String): String = "enableThinking_$modelId"
+
+    private fun resolveEnableThinkingForModel(spec: OpenModelSpec): Boolean {
+        val key = enableThinkingPrefKey(spec.id)
+        return if (prefs.contains(key)) {
+            prefs.getBoolean(key, spec.defaultEnableThinking)
         } else {
-            initialModelSpec.defaultEnableThinking
+            spec.defaultEnableThinking
         }
+    }
+
+    private fun applySamplingDefaultsForThinking(thinkingEnabled: Boolean) {
+        if (thinkingEnabled) {
+            temperature = 1.0f
+            topP = 0.95f
+            presencePenalty = 0.0f
+        } else {
+            temperature = 0.7f
+            topP = 0.80f
+            presencePenalty = 1.5f
+        }
+    }
 
     internal val apiClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -283,16 +301,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateEnableThinking(enabled: Boolean) {
         enableThinking = enabled
-        prefs.edit().putBoolean("enableThinking", enabled).apply()
-        if (enabled) {
-            temperature = 1.0f
-            topP = 0.95f
-            presencePenalty = 0.0f
-        } else {
-            temperature = 0.7f
-            topP = 0.80f
-            presencePenalty = 1.5f
-        }
+        prefs.edit().putBoolean(enableThinkingPrefKey(selectedModelId), enabled).apply()
+        applySamplingDefaultsForThinking(enabled)
     }
 
     var reasoningEffort by mutableStateOf("medium")
@@ -928,23 +938,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         totalDiskSizeGB = 0.0
         modelLoaded = loadedModelIds.contains(spec.id) || (loadedModelId == spec.id)
 
-        if (!prefs.contains("enableThinking")) {
-            enableThinking = spec.defaultEnableThinking
-            if (spec.defaultEnableThinking) {
-                temperature = 1.0f
-                topP = 0.95f
-                presencePenalty = 0.0f
-            } else {
-                temperature = 0.7f
-                topP = 0.80f
-                presencePenalty = 1.5f
-            }
-        }
+        val nextEnableThinking = resolveEnableThinkingForModel(spec)
+        enableThinking = nextEnableThinking
+        applySamplingDefaultsForThinking(nextEnableThinking)
 
-        PRESET_TEMPLATES.firstOrNull { it.category == spec.modality }?.let { sample ->
-            visualPrompt = sample.visual
-            soundscapePrompt = sample.soundscape
-            musicPrompt = sample.music
+        if (spec.modality != ModelModality.LLM_VLM) {
+            PRESET_TEMPLATES.firstOrNull { it.category == spec.modality }?.let { sample ->
+                visualPrompt = sample.visual
+                soundscapePrompt = sample.soundscape
+                musicPrompt = sample.music
+            }
         }
 
         if (spec.modality != ModelModality.COMFY_UI && isConnected) {

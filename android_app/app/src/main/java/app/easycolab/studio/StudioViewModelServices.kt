@@ -68,13 +68,6 @@ internal fun parseCustomModelsJson(raw: String?): List<OpenModelSpec> {
     }
 }
 
-internal fun StudioViewModel.loadPersistedCustomModels() {
-    val loaded = parseCustomModelsJson(prefs.getString("customModelsJsonV1", null))
-    if (loaded.isNotEmpty()) {
-        customModels = loaded
-    }
-}
-
 internal fun StudioViewModel.savePersistedCustomModels() {
     try {
         val arr = JSONArray()

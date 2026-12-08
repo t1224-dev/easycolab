@@ -356,7 +356,15 @@ internal object JapaneseTranslations {
         // Server status exactMap entries from localizeServerText
         "All cloud Colab instances terminated. Billing rate is now 0 CU/h." to "すべてのクラウドColabインスタンスを停止しました。課金レートは 0 CU/h です。",
         "Inference cancelled by user" to "ユーザーにより推論がキャンセルされました",
-        "Cloning DiffSynth-Studio..." to "DiffSynth-Studio をクローン中..."
+        "Cloning DiffSynth-Studio..." to "DiffSynth-Studio をクローン中...",
+        "Installing & verifying llama.cpp CUDA inference engine..." to "llama.cpp CUDA 高速推論エンジンをセットアップ・検証中...",
+        "Downloading Unsloth MTP speculative decoding head (1.31 GB)..." to "Unsloth MTP 投機的デコードヘッド (1.31 GB) を自動取得中...",
+        "Mapping MiniMax-H3 BF16 multimodal encoder weights (14 shards)..." to "MiniMax-H3 BF16 マルチモーダルエンコーダー重み (14 分割) をマッピング中...",
+        "Mapping MiniMax-H3 BF16 33B DiT backbone weights (13 shards)..." to "MiniMax-H3 BF16 33B DiT バックボーン重み (13 分割) をマッピング中...",
+        "Mapping 3D Video VAE & 32kHz Stereo Audio VAE weights..." to "3D 動画 VAE と 32kHz ステレオ音声 VAE の重みをマッピング中...",
+        "Building MiniMax-H3 native BF16 GPU computation graph & processor..." to "MiniMax-H3 BF16 ネイティブ GPU 計算グラフと Processor を構築中...",
+        "Waiting for previous job to release GPU lock..." to "前のジョブが GPU ロックを解放するのを待機中...",
+        "Mounted Google Drive automatically via Google OAuth" to "Google OAuth 経由で Google Drive を自動マウントしました"
     )
 
     val JA_PATTERN_RULES: List<Pair<Regex, (MatchResult) -> String>> = listOf(
@@ -393,12 +401,45 @@ internal object JapaneseTranslations {
 
         // Model download / load / generation / errors
         Regex("^Starting 8-thread cloud download for (.+)\\.\\.\\.$") to { m -> "${m.groupValues[1]} の8並列ダウンロードを開始中..." },
+        Regex("^Starting 8-stream parallel download for (.+)\\.\\.\\.$") to { m -> "${m.groupValues[1]} の8並列ダウンロードを開始中..." },
+        Regex("^\\[(\\d+/\\d+)\\] (.+) ready \\((.+)\\), skipping$") to { m -> "[${m.groupValues[1]}] ${m.groupValues[2]} は準備済み (${m.groupValues[3]})、スキップ" },
+        Regex("^\\[(\\d+/\\d+)\\] 8-thread (?:fast )?downloading (.+)\\.\\.\\.$") to { m -> "[${m.groupValues[1]}] 8並列でダウンロード中: ${m.groupValues[2]}..." },
+        Regex("^8-thread (?:fast )?downloading (.+)\\.\\.\\.$") to { m -> "8並列でダウンロード中: ${m.groupValues[1]}..." },
+        Regex("^Downloading (.+) \\((\\d+/\\d+ MB · \\d+%)\\)$") to { m -> "${m.groupValues[1]} をダウンロード中 (${m.groupValues[2]})" },
+        Regex("^Downloading (.+)\\.\\.\\.$") to { m -> "${m.groupValues[1]} をダウンロード中..." },
+        Regex("^Fetching tokenizer & processor configs for (.+)\\.\\.\\.$") to { m -> "${m.groupValues[1]} のトークナイザと Processor 設定を取得中..." },
+        Regex("^(.+) all (\\d+/\\d+) weight files ready \\((.+)\\)\\. Tap 'Load to VRAM'!$") to { m -> "${m.groupValues[1]} の全 ${m.groupValues[2]} 重みファイルが準備完了 (${m.groupValues[3]})。「VRAM読込」をタップしてください！" },
+        Regex("^Download (.+) weights error: (.+)$") to { m -> "${m.groupValues[1]} の重みダウンロードエラー: ${m.groupValues[2]}" },
         Regex("^Weight download failed: (.+)$") to { m -> "重みのダウンロードに失敗しました: ${m.groupValues[1]}" },
+        Regex("^Checking VRAM & loading (.+) into GPU\\.\\.\\.$") to { m -> "VRAM残量を確認し ${m.groupValues[1]} をGPUにロード中..." },
+        Regex("^Warming up (.+) GGUF weights & starting llama\\.cpp CUDA engine\\.\\.\\.$") to { m -> "${m.groupValues[1]} の GGUF 重みをウォームアップし llama.cpp CUDA エンジンを起動中..." },
+        Regex("^Loading (.+) Transformers native weights \\(max context (.+)\\)\\.\\.\\.$") to { m -> "${m.groupValues[1]} Transformers 重みをロード中 (最大コンテキスト ${m.groupValues[2]})..." },
+        Regex("^Loading custom Diffusers image model (.+)\\.\\.\\.$") to { m -> "カスタム Diffusers 画像モデル ${m.groupValues[1]} をロード中..." },
         Regex("^Loading (.+) into cloud GPU VRAM\\.\\.\\.$") to { m -> "${m.groupValues[1]} をクラウドGPU VRAMにロード中..." },
+        Regex("^Loading (.+) into GPU \\((.+)\\)\\.\\.\\.$") to { m -> "${m.groupValues[1]} をGPUにロード中 (${m.groupValues[2]})..." },
+        Regex("^Mapping (.+) weights & building GPU pipeline\\.\\.\\.$") to { m -> "${m.groupValues[1]} の重みをマッピングし GPU パイプラインを構築中..." },
+        Regex("^Mapping (.+) weights & building 8-step turbo pipeline\\.\\.\\.$") to { m -> "${m.groupValues[1]} の重みをマッピングし 8ステップ高速画像生成パイプラインを構築中..." },
+        Regex("^\\[VRAM Pinning\\] Warming up submodule (.+) in GPU VRAM\\.\\.\\.$") to { m -> "[VRAM常駐高速化] サブモジュール ${m.groupValues[1]} を GPU VRAM にプリロード中..." },
         Regex("^(.+) Loaded in VRAM!$") to { m -> "${m.groupValues[1]} をVRAMにロードしました！" },
+        Regex("^(.+) loaded in VRAM \\((.+)\\)(.*)$") to { m -> "${m.groupValues[1]} をVRAMにロードしました (${m.groupValues[2]})${m.groupValues[3]}" },
+        Regex("^Load (.+) into VRAM failed: (.+)$") to { m -> "${m.groupValues[1]} のVRAMロードに失敗しました: ${m.groupValues[2]}" },
         Regex("^Load model failed: (.+)$") to { m -> "モデルのロードに失敗しました: ${m.groupValues[1]}" },
         Regex("^VRAM Freed · ([0-9.]+) GB Free$") to { m -> "VRAMを解放しました · 空き ${m.groupValues[1]} GB" },
         Regex("^Failed to submit job: (.+)$") to { m -> "ジョブの送信に失敗しました: ${m.groupValues[1]}" },
+        Regex("^Connected to active ComfyUI canvas(.*)$") to { m -> "稼働中の ComfyUI キャンバスに接続しました${m.groupValues[1]}" },
+        Regex("^ComfyUI process exited(.*)$") to { m -> "ComfyUI プロセスが終了しました${m.groupValues[1]}" },
+        Regex("^(.+) encoding multimodal context & starting inference\\.\\.\\.$") to { m -> "${m.groupValues[1]} マルチモーダルコンテキストをエンコードし推論を開始中..." },
+        Regex("^(.+) inference complete! Elapsed (.+)$") to { m -> "${m.groupValues[1]} 推論完了！所要時間 ${m.groupValues[2]}" },
+        Regex("^(.+) encoding prompts with multimodal encoder(.*)$") to { m -> "${m.groupValues[1]} マルチモーダルエンコーダーでプロンプトを解析中${m.groupValues[2]}" },
+        Regex("^DiT sampling finished, running (.+)$") to { m -> "DiT サンプリング完了、${m.groupValues[1]} を実行中" },
+        Regex("^Video frames decoded, decoding 32kHz stereo audio(.*)$") to { m -> "動画フレームのデコード完了、32kHz ステレオ音声をデコード中${m.groupValues[1]}" },
+        Regex("^(.+) denoising step (\\d+) \\((.+)\\)(.*)$") to { m -> "${m.groupValues[1]} デノイズステップ ${m.groupValues[2]} (${m.groupValues[3]})${m.groupValues[4]}" },
+        Regex("^VAE decoded, muxing 32kHz stereo audio into MP4(.*)$") to { m -> "VAE デコード完了、32kHz ステレオ音声を合成し MP4 を生成中${m.groupValues[1]}" },
+        Regex("^Writing lossless PNG image(.*)$") to { m -> "ロスレス PNG 画像を書き出し中${m.groupValues[1]}" },
+        Regex("^Generation complete! Elapsed (.+)$") to { m -> "生成完了！所要時間 ${m.groupValues[1]}" },
+        Regex("^Generation error: (.+)$") to { m -> "生成エラー: ${m.groupValues[1]}" },
+        Regex("^(.+) is not loaded in Colab GPU VRAM\\. Tap 'Load to VRAM' first\\.$") to { m -> "${m.groupValues[1]} は Colab GPU VRAM にロードされていません。先に「VRAM読込」をタップしてください。" },
+        Regex("^(.+) is not loaded in VRAM(.*)$") to { m -> "${m.groupValues[1]} はVRAMにロードされていません${m.groupValues[2]}" },
 
         // Auth & Export & Gallery
         Regex("^Cannot open browser: (.+)$") to { m -> "ブラウザを開けません: ${m.groupValues[1]}" },

@@ -88,9 +88,12 @@ fun localizeModelFileDesc(raw: String): String {
         .replace("3D 视频 VAE BF16", "3D Video VAE BF16")
         .replace("32kHz 立体声 VAE BF16", "32kHz Stereo Audio VAE BF16")
         .replace("权重分片", "Weight Shard")
+        .replace("Unsloth UD-Q4_K_M 主模型权重", "Unsloth UD-Q4_K_M Main Model")
+        .replace("Q4_K_M 主模型权重", "Q4_K_M Main Model")
         .replace("Q4_K_M 主模型", "Q4_K_M Main Model")
         .replace("Unsloth UD-Q4_K_M 主模型", "Unsloth UD-Q4_K_M Main Model")
         .replace("多模态视觉投影器", "Multimodal Vision Projector")
+        .replace("Unsloth MTP 多词元并行投机解码头", "Unsloth MTP Speculative Decoding Head")
         .replace("Unsloth MTP 多词元投机解码头", "Unsloth MTP Speculative Decoding Head")
         .replace("编码器", "Encoder")
         .replace("图像 VAE", "Image VAE")
@@ -116,10 +119,17 @@ fun localizeServerText(text: String): String {
         "已手动停止当前推理任务" to "Inference cancelled by user",
         "正在上传最新多模型开源服务端代码 (app.py)..." to "Uploading latest multi-model server engine (app.py)...",
         "正在云端配置 Google Drive 持久化、多模型引擎并启动隧道 (约需 40~90 秒)..." to "Configuring Google Drive persistence, multi-model engine & public tunnel (~40–90s)...",
-        "正在克隆 DiffSynth-Studio..." to "Cloning DiffSynth-Studio..."
+        "正在克隆 DiffSynth-Studio..." to "Cloning DiffSynth-Studio...",
+        "正在预装并校验 llama.cpp CUDA 高速推理引擎..." to "Installing & verifying llama.cpp CUDA inference engine...",
+        "正在自动补齐 Unsloth MTP 投机解码加速头 (1.31 GB)..." to "Downloading Unsloth MTP speculative decoding head (1.31 GB)...",
+        "正在映射 MiniMax-H3 BF16 多模态编码器权重 (14 分片)..." to "Mapping MiniMax-H3 BF16 multimodal encoder weights (14 shards)...",
+        "正在映射 MiniMax-H3 BF16 33B DiT 主干权重 (13 分片)..." to "Mapping MiniMax-H3 BF16 33B DiT backbone weights (13 shards)...",
+        "正在映射 3D 视频 VAE 与 32kHz 立体声 VAE 权重..." to "Mapping 3D Video VAE & 32kHz Stereo Audio VAE weights...",
+        "正在构建 MiniMax-H3 BF16 原生 GPU 计算图与 Processor..." to "Building MiniMax-H3 native BF16 GPU computation graph & processor...",
+        "正在等待上一任务释放 GPU 显存锁..." to "Waiting for previous job to release GPU lock..."
     )
     exactMap[text]?.let { en ->
-        return if (LanguageManager.isJA) JapaneseTranslations.JA_EXACT_MAP[en] ?: en else en
+        return if (LanguageManager.isJA) JapaneseTranslations.translateEnToJa(en) else en
     }
 
     var s = localizeModelFileDesc(text)
@@ -127,13 +137,49 @@ fun localizeServerText(text: String): String {
         "已无缝接管在线 ComfyUI 画布" to "Connected to active ComfyUI canvas",
         "ComfyUI 进程已退出" to "ComfyUI process exited",
         "，可点击重新启动" to "; tap to restart",
+        "正在为 " to "Starting 8-stream parallel download for ",
+        " 启动 8 路并发 HTTP Range 极速下载通道..." to "...",
+        "正在获取 " to "Fetching tokenizer & processor configs for ",
+        " 的分词器与 Processor 配置文件..." to "...",
         "正在 8 线程极速下载 " to "8-thread fast downloading ",
         "正在 8 线程并发下载 " to "8-thread downloading ",
+        "正在下载 llama.cpp CUDA 引擎" to "Downloading llama.cpp CUDA engine",
+        "正在下载 CUDA Runtime 动态库" to "Downloading CUDA Runtime library",
         "正在下载 " to "Downloading ",
         " 已就绪 (" to " ready (",
         ")，跳过下载" to "), skipping",
+        " 全部 " to " all ",
+        " 个权重文件已就绪（共 " to " weight files ready (",
+        "），现在可点击「加载到显存」！" to "). Tap 'Load to VRAM'!",
+        "权重出错: " to "weights error: ",
+        "下载 " to "Download ",
         "正在评估显存余量并装载 " to "Checking VRAM & loading ",
         " 至 GPU..." to " into GPU...",
+        "正在预热 " to "Warming up ",
+        " GGUF 权重并启动 llama.cpp CUDA 引擎..." to " GGUF weights & starting llama.cpp CUDA engine...",
+        "正在将 " to "Loading ",
+        " 装载至 GPU (" to " into GPU (",
+        " + MTP 多词元投机解码" to " + MTP Speculative Decoding",
+        "K 上下文 · " to "K context · ",
+        "全层 GPU 驻留" to "Full GPU",
+        "混合驻留 (" to "Hybrid (",
+        " 层 GPU)" to " layers GPU)",
+        "正在装载 " to "Loading ",
+        " Transformers 原生权重 (上下文上限 " to " Transformers native weights (max context ",
+        "正在映射 " to "Mapping ",
+        " 权重并构建 GPU 管线..." to " weights & building GPU pipeline...",
+        " 权重并构建 8 步极速生图管线..." to " weights & building 8-step turbo pipeline...",
+        "正在使用 Diffusers 装载自定义图像模型 " to "Loading custom Diffusers image model ",
+        " 已装载至显存 (" to " loaded in VRAM (",
+        "，约 " to ", ~",
+        "，耗时 " to ", elapsed ",
+        "s)！" to "s)!",
+        "s) | 当前共 " to "s) | ",
+        " 个模型同时常驻显存，切换 0 等待！" to " models resident in VRAM!",
+        " 至显存失败: " to " into VRAM failed: ",
+        "加载 " to "Load ",
+        "[显存常驻加速] 正在将子模块 " to "[VRAM Pinning] Warming up submodule ",
+        " 预热锁入 GPU 显存..." to " in GPU VRAM...",
         " 正在编码多模态上下文并启动推理..." to " encoding multimodal context & starting inference...",
         " 推理完成！耗时 " to " inference complete! Elapsed ",
         " 正在使用多模态编码器解析提示词" to " encoding prompts with multimodal encoder",
@@ -154,7 +200,7 @@ fun localizeServerText(text: String): String {
     for ((zhSub, enSub) in replacements) {
         if (s.contains(zhSub)) s = s.replace(zhSub, enSub)
     }
-    return if (LanguageManager.isJA) JapaneseTranslations.JA_EXACT_MAP[s] ?: s else s
+    return if (LanguageManager.isJA) JapaneseTranslations.translateEnToJa(s) else s
 }
 
 fun formatDuration(sec: Double, compact: Boolean = false): String {

@@ -7715,23 +7715,24 @@ def _get_qwen_llm_bundle(preferred_model_id: Optional[str] = None) -> Optional[D
                 continue
             if low == str(mspec.get("repo_id") or "").lower() or low == str(mspec.get("name") or "").lower():
                 candidates.append(mid)
-        if preferred_model_id in ("qwen38_27b", "qwen38_27b_gguf", "huihui_qwen35_9b_gguf") and preferred_model_id not in candidates:
-            candidates.append(preferred_model_id)
-        elif ("huihui" in low or "qwen3.5" in low) and "huihui_qwen35_9b_gguf" not in candidates:
-            candidates.append("huihui_qwen35_9b_gguf")
-        elif ("gguf" in low or "q4_k" in low or "unsloth" in low) and "qwen38_27b_gguf" not in candidates:
-            candidates.append("qwen38_27b_gguf")
-        elif ("qwen3.8" in low or "qwen38" in low):
-            for qid in ("qwen38_27b_gguf", "qwen38_27b"):
-                if qid not in candidates:
-                    candidates.append(qid)
+        if not candidates:
+            if preferred_model_id in ("qwen38_27b", "qwen38_27b_gguf", "huihui_qwen35_9b_gguf"):
+                candidates.append(preferred_model_id)
+            elif "huihui" in low or "qwen3.5" in low or "qwen35" in low:
+                candidates.append("huihui_qwen35_9b_gguf")
+            elif "gguf" in low or "q4_k" in low or "unsloth" in low:
+                candidates.append("qwen38_27b_gguf")
+            elif "qwen3.8" in low or "qwen38" in low:
+                candidates.extend(["qwen38_27b_gguf", "qwen38_27b"])
 
-    if _is_llm_model_id(SELECTED_MODEL_ID) and SELECTED_MODEL_ID not in candidates:
-        candidates.append(SELECTED_MODEL_ID)
+    explicit_resolved = bool(candidates)
+    if not explicit_resolved:
+        if _is_llm_model_id(SELECTED_MODEL_ID) and SELECTED_MODEL_ID not in candidates:
+            candidates.append(SELECTED_MODEL_ID)
 
-    for fallback_id in list(LOADED_RUNTIMES.keys()) + ["huihui_qwen35_9b_gguf", "qwen38_27b_gguf", "qwen38_27b"]:
-        if _is_llm_model_id(fallback_id) and fallback_id not in candidates:
-            candidates.append(fallback_id)
+        for fallback_id in list(LOADED_RUNTIMES.keys()) + ["huihui_qwen35_9b_gguf", "qwen38_27b_gguf", "qwen38_27b"]:
+            if _is_llm_model_id(fallback_id) and fallback_id not in candidates:
+                candidates.append(fallback_id)
 
     for cid in candidates:
         rt = LOADED_RUNTIMES.get(cid)
@@ -7743,7 +7744,7 @@ def _get_qwen_llm_bundle(preferred_model_id: Optional[str] = None) -> Optional[D
             if b and b.get("backend") == "gguf":
                 LOADED_RUNTIMES.pop(cid, None)
 
-    if _is_bundle_alive(LLM_BUNDLE):
+    if _is_bundle_alive(LLM_BUNDLE) and (not explicit_resolved or LLM_BUNDLE.get("model_id") in candidates):
         return LLM_BUNDLE
     return None
 
@@ -9421,15 +9422,20 @@ def attach_macos_api_routes(app: FastAPI):
         enable_thinking = bool(MODEL_CATALOG.get(bundle_mid, {}).get("default_enable_thinking", True))
         effort_val: Optional[str] = None
         ctk = body.get("chat_template_kwargs") if isinstance(body.get("chat_template_kwargs"), dict) else {}
-        if "enable_thinking" in body:
+        has_explicit_thinking = False
+        if body.get("enable_thinking") is not None:
             enable_thinking = bool(body["enable_thinking"])
-        elif "enable_thinking" in ctk:
+            has_explicit_thinking = True
+        elif ctk.get("enable_thinking") is not None:
             enable_thinking = bool(ctk["enable_thinking"])
+            has_explicit_thinking = True
         raw_eff = str(body.get("reasoning_effort") or ctk.get("reasoning_effort") or "").strip().lower()
         if raw_eff in ("none", "disabled", "off"):
             enable_thinking = False
         elif raw_eff:
             effort_val = raw_eff
+            if not has_explicit_thinking:
+                enable_thinking = True
 
         temperature = float(body["temperature"]) if body.get("temperature") is not None else (1.0 if enable_thinking else 0.7)
         top_p = float(body["top_p"]) if body.get("top_p") is not None else (0.95 if enable_thinking else 0.80)

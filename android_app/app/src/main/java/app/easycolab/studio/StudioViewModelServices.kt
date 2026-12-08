@@ -53,17 +53,25 @@ import java.util.concurrent.TimeUnit
 
 // MARK: - Custom HuggingFace Repository Registration & Persistence
 
-internal fun StudioViewModel.loadPersistedCustomModels() {
-    val raw = prefs.getString("customModelsJsonV1", null) ?: return
-    try {
+internal fun parseCustomModelsJson(raw: String?): List<OpenModelSpec> {
+    if (raw.isNullOrEmpty()) return emptyList()
+    return try {
         val arr = JSONArray(raw)
         val list = mutableListOf<OpenModelSpec>()
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
             list.add(OpenModelSpec.fromCustomJson(obj))
         }
-        customModels = list
+        list
     } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+internal fun StudioViewModel.loadPersistedCustomModels() {
+    val loaded = parseCustomModelsJson(prefs.getString("customModelsJsonV1", null))
+    if (loaded.isNotEmpty()) {
+        customModels = loaded
     }
 }
 
@@ -519,7 +527,7 @@ fun StudioViewModel.removeCustomHFModel(spec: OpenModelSpec) {
     customModels = customModels.filter { it.id != spec.id }
     savePersistedCustomModels()
     if (selectedModelId == spec.id) {
-        switchSelectedModel(OPEN_MODEL_CATALOG[0])
+        switchSelectedModel(defaultModelSpec())
     }
     val base = normalizedBaseURL
     if (isConnected && base.isNotEmpty()) {

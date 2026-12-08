@@ -12,7 +12,8 @@ import java.util.UUID
 
 enum class AppLanguage(val code: String) {
     ZH("zh"),
-    EN("en")
+    EN("en"),
+    JA("ja")
 }
 
 object LanguageManager {
@@ -20,11 +21,21 @@ object LanguageManager {
         private set
 
     val isEN: Boolean get() = lang == AppLanguage.EN
+    val isJA: Boolean get() = lang == AppLanguage.JA
+    val isZH: Boolean get() = lang == AppLanguage.ZH
+
+    fun defaultLanguageForLocale(locale: Locale = Locale.getDefault()): AppLanguage =
+        if (locale.language.equals("ja", ignoreCase = true)) AppLanguage.JA else AppLanguage.ZH
 
     fun init(context: Context) {
         val saved = context.getSharedPreferences("easycolab_prefs", Context.MODE_PRIVATE)
-            .getString("appLanguage", "zh")
-        lang = if (saved == "en") AppLanguage.EN else AppLanguage.ZH
+            .getString("appLanguage", null)
+        lang = when (saved) {
+            AppLanguage.JA.code -> AppLanguage.JA
+            AppLanguage.EN.code -> AppLanguage.EN
+            AppLanguage.ZH.code -> AppLanguage.ZH
+            else -> defaultLanguageForLocale()
+        }
     }
 
     fun setLanguage(newLang: AppLanguage, context: Context? = null) {
@@ -34,11 +45,20 @@ object LanguageManager {
     }
 
     fun toggle(context: Context? = null) {
-        setLanguage(if (lang == AppLanguage.ZH) AppLanguage.EN else AppLanguage.ZH, context)
+        val next = when (lang) {
+            AppLanguage.ZH -> AppLanguage.EN
+            AppLanguage.EN -> AppLanguage.JA
+            AppLanguage.JA -> AppLanguage.ZH
+        }
+        setLanguage(next, context)
     }
 }
 
-fun L(zh: String, en: String): String = if (LanguageManager.lang == AppLanguage.EN) en else zh
+fun L(zh: String, en: String): String = when (LanguageManager.lang) {
+    AppLanguage.ZH -> zh
+    AppLanguage.EN -> en
+    AppLanguage.JA -> JapaneseTranslations.translateEnToJa(en).ifEmpty { zh }
+}
 
 fun stripEmoji(text: String): String {
     if (text.isEmpty()) return ""
@@ -60,19 +80,21 @@ fun stripEmoji(text: String): String {
 }
 
 fun localizeModelFileDesc(raw: String): String {
-    if (!LanguageManager.isEN || raw.isEmpty()) return raw
-    return raw
+    if (LanguageManager.isZH || raw.isEmpty()) return raw
+    val en = raw
         .replace(" [RAM内存盘]", " [RAM Disk]")
         .replace("DiT 音视频主干 BF16", "DiT Audio-Video Backbone BF16")
         .replace("多模态编码器 BF16", "Multimodal Encoder BF16")
         .replace("3D 视频 VAE BF16", "3D Video VAE BF16")
         .replace("32kHz 立体声 VAE BF16", "32kHz Stereo Audio VAE BF16")
         .replace("权重分片", "Weight Shard")
+        .replace("Q4_K_M 主模型", "Q4_K_M Main Model")
         .replace("Unsloth UD-Q4_K_M 主模型", "Unsloth UD-Q4_K_M Main Model")
         .replace("多模态视觉投影器", "Multimodal Vision Projector")
         .replace("Unsloth MTP 多词元投机解码头", "Unsloth MTP Speculative Decoding Head")
         .replace("编码器", "Encoder")
         .replace("图像 VAE", "Image VAE")
+    return if (LanguageManager.isJA) JapaneseTranslations.translateEnToJa(en) else en
 }
 
 fun localizeServerText(text: String): String {
@@ -80,7 +102,7 @@ fun localizeServerText(text: String): String {
     val adaptedZh = text
         .replace("Mac 客户端", "App 客户端")
         .replace("左侧", "算力页/上方")
-    if (!LanguageManager.isEN) return adaptedZh
+    if (LanguageManager.isZH) return adaptedZh
 
     val exactMap = mapOf(
         "未加载" to "Not Loaded",
@@ -96,7 +118,9 @@ fun localizeServerText(text: String): String {
         "正在云端配置 Google Drive 持久化、多模型引擎并启动隧道 (约需 40~90 秒)..." to "Configuring Google Drive persistence, multi-model engine & public tunnel (~40–90s)...",
         "正在克隆 DiffSynth-Studio..." to "Cloning DiffSynth-Studio..."
     )
-    exactMap[text]?.let { return it }
+    exactMap[text]?.let { en ->
+        return if (LanguageManager.isJA) JapaneseTranslations.JA_EXACT_MAP[en] ?: en else en
+    }
 
     var s = localizeModelFileDesc(text)
     val replacements = listOf(
@@ -130,7 +154,7 @@ fun localizeServerText(text: String): String {
     for ((zhSub, enSub) in replacements) {
         if (s.contains(zhSub)) s = s.replace(zhSub, enSub)
     }
-    return s
+    return if (LanguageManager.isJA) JapaneseTranslations.JA_EXACT_MAP[s] ?: s else s
 }
 
 fun formatDuration(sec: Double, compact: Boolean = false): String {
@@ -191,7 +215,8 @@ data class OpenModelSpec(
     val modes: List<TaskModeItem>,
     val defaultFiles: List<ModelFileItem>,
     val includePattern: String = "",
-    val isCustom: Boolean = false
+    val isCustom: Boolean = false,
+    val defaultEnableThinking: Boolean = true
 ) {
     val name: String get() = L(nameZh, nameEn)
     val shortTitle: String get() = L(shortTitleZh, shortTitleEn)
@@ -254,7 +279,32 @@ data class OpenModelSpec(
     }
 }
 
+const val DEFAULT_MODEL_ID = "huihui_qwen35_9b_gguf"
+
 val OPEN_MODEL_CATALOG: List<OpenModelSpec> = listOf(
+    OpenModelSpec(
+        id = "huihui_qwen35_9b_gguf",
+        nameZh = "Huihui-Qwen3.5-9B (GGUF)",
+        nameEn = "Huihui-Qwen3.5-9B (GGUF)",
+        shortTitleZh = "Qwen3.5-9B 无审查",
+        shortTitleEn = "Qwen3.5-9B Abliterated",
+        repoId = "mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF",
+        badgeZh = "31 tok/s · 5.6 GB",
+        badgeEn = "31 tok/s · 5.6 GB",
+        summaryZh = "无审查 Qwen3.5-9B Q4_K_M（无 mmproj / 无 MTP，默认关闭思考），Colab T4/L4 可高速流畅对话",
+        summaryEn = "Abliterated Qwen3.5-9B Q4_K_M (no mmproj/MTP, thinking off by default), fast chat on Colab T4/L4 (~31 tok/s)",
+        approxSizeGb = 5.6,
+        modality = ModelModality.LLM_VLM,
+        defaultSteps = 20f,
+        modes = listOf(
+            TaskModeItem("chat", "快速对话", "Fast Chat", "默认关闭思考直出回复，支持多轮对话与自定义系统提示", "Direct replies with thinking off by default for fast multi-turn chat"),
+            TaskModeItem("api", "API 协议网关", "API Gateway", "OpenAI (/v1) 与 Anthropic (/v1/messages) 接口", "OpenAI (/v1) & Anthropic (/v1/messages) endpoints")
+        ),
+        defaultFiles = listOf(
+            ModelFileItem("Huihui-Qwen3.5-9B-abliterated.Q4_K_M.gguf", "Q4_K_M 主模型 (5.6 GB)")
+        ),
+        defaultEnableThinking = false
+    ),
     OpenModelSpec(
         id = "minimax_h3",
         nameZh = "MiniMax-H3 (33B)",
@@ -392,6 +442,20 @@ val OPEN_MODEL_CATALOG: List<OpenModelSpec> = listOf(
     )
 )
 
+fun defaultModelSpec(): OpenModelSpec =
+    OPEN_MODEL_CATALOG.firstOrNull { it.id == DEFAULT_MODEL_ID } ?: OPEN_MODEL_CATALOG[0]
+
+fun resolveInitialModelSpec(
+    savedModelId: String?,
+    allModels: List<OpenModelSpec> = OPEN_MODEL_CATALOG
+): OpenModelSpec {
+    val trimmed = savedModelId?.trim().orEmpty()
+    if (trimmed.isNotEmpty()) {
+        allModels.firstOrNull { it.id == trimmed }?.let { return it }
+    }
+    return defaultModelSpec()
+}
+
 data class ResolutionOption(
     val id: String,
     val labelZh: String,
@@ -524,38 +588,41 @@ data class ComfyPresetPackItem(
 ) {
     val localizedTitle: String
         get() {
-            if (!LanguageManager.isEN) return title
-            return when (id) {
+            if (LanguageManager.isZH) return title
+            val en = when (id) {
                 "wan22_i2v_flf2v" -> "Wan2.2 14B · I2V + First/Last Frame"
                 "minimax_h3_i2v_flf2v" -> "MiniMax-H3 Turbo · I2VA + Keyframes"
                 "ltx23_flf2v" -> "LTX-2.3 (22B) · Cinematic Camera + Audio"
                 "hunyuan15_i2v_1080p" -> "HunyuanVideo 1.5 · Direct 1080P Super-Res"
                 else -> localizeServerText(title)
             }
+            return if (LanguageManager.isJA) JapaneseTranslations.translateEnToJa(en) else en
         }
 
     val localizedBadge: String
         get() {
-            if (!LanguageManager.isEN) return badge
-            return when (id) {
+            if (LanguageManager.isZH) return badge
+            val en = when (id) {
                 "wan22_i2v_flf2v" -> "Beginner Pick · 4-Step"
                 "minimax_h3_i2v_flf2v" -> "Stereo Audio · 8-Step"
                 "ltx23_flf2v" -> "Camera Motion · 2 Weights"
                 "hunyuan15_i2v_1080p" -> "720P + 1080P Dual"
                 else -> localizeServerText(badge)
             }
+            return if (LanguageManager.isJA) JapaneseTranslations.translateEnToJa(en) else en
         }
 
     val localizedScenario: String
         get() {
-            if (!LanguageManager.isEN) return scenario
-            return when (id) {
+            if (LanguageManager.isZH) return scenario
+            val en = when (id) {
                 "wan22_i2v_flf2v" -> "Single-Image I2V & First/Last-Frame templates (~25s on G4, 100% built-in nodes)"
                 "minimax_h3_i2v_flf2v" -> "HD dynamic video + synchronized stereo SFX, speech & music in one pass"
                 "ltx23_flf2v" -> "Optimized for sweeping camera motion between start & end keyframes with audio"
                 "hunyuan15_i2v_1080p" -> "Upload 1 image to render both 720P base video and 1920×1080 Full HD output"
                 else -> localizeServerText(scenario)
             }
+            return if (LanguageManager.isJA) JapaneseTranslations.translateEnToJa(en) else en
         }
 }
 
